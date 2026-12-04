@@ -6,6 +6,7 @@ import numbers
 from typing import Any
 
 from quadrants._lib import core as _qd_core
+from quadrants._tensor_wrapper import Tensor
 from quadrants.lang._ndarray import ScalarNdarray
 from quadrants.lang.any_array import AnyArray
 from quadrants.lang.exception import (
@@ -13,6 +14,7 @@ from quadrants.lang.exception import (
     QuadrantsSyntaxError,
     QuadrantsTypeError,
 )
+from quadrants.lang.field import ScalarField
 from quadrants.lang.impl import (
     current_cfg,
     get_runtime,
@@ -21,7 +23,6 @@ from quadrants.lang.impl import (
 )
 from quadrants.lang.kernel_impl import func, kernel, pyfunc
 from quadrants.linalg.sparse_matrix import SparseMatrix
-from quadrants.types.ndarray_type import NDArray
 from quadrants.types.primitive_types import f32, i32
 
 __all__ = ["matmul"]
@@ -29,11 +30,35 @@ __all__ = ["matmul"]
 _MAX_ELEMENTS = (2**31 - 1) // 4
 
 
+def _unwrap(array: Any) -> Any:
+    return array._unwrap() if isinstance(array, Tensor) else array
+
+
+def _check_dense_field(array: ScalarField, context: str, name: str) -> None:
+    node = array.snode.ptr.parent
+    while node.type != _qd_core.SNodeType.root:
+        if node.type != _qd_core.SNodeType.dense:
+            raise QuadrantsTypeError(f"{context}: {name} must use dense Field storage")
+        node = node.parent
+
+
 def _check_array(array: Any, dtype: Any, rank: int, name: str, context: str) -> None:
-    if not isinstance(array, ScalarNdarray) or array.dtype != dtype or len(array.shape) != rank:
-        raise TypeError(f"{context}: {name} must be a scalar {dtype} Quadrants ndarray of rank {rank}")
+    array = _unwrap(array)
+    if not isinstance(array, (ScalarNdarray, ScalarField)) or array.dtype != dtype or len(array.shape) != rank:
+        raise TypeError(f"{context}: {name} must be a scalar {dtype} Quadrants tensor of rank {rank}")
+    if isinstance(array, ScalarField):
+        _check_dense_field(array, context, name)
     if any(size <= 0 for size in array.shape) or math.prod(array.shape) > _MAX_ELEMENTS:
         raise ValueError(f"{context}: {name} must have positive dimensions and at most 2**31 - 1 bytes")
+
+
+def _aliases(left: Any, right: Any) -> bool:
+    left, right = _unwrap(left), _unwrap(right)
+    if isinstance(left, ScalarNdarray) and isinstance(right, ScalarNdarray):
+        return left.arr is right.arr
+    if isinstance(left, ScalarField) and isinstance(right, ScalarField):
+        return left.snode == right.snode
+    return False
 
 
 def _from_csr(
@@ -74,8 +99,13 @@ def _require_csr(matrix: Any) -> None:
 
 def _check_kernel_array(array: Any, dtype: Any, rank: int, name: str) -> None:
     # Inlined annotations do not validate operands; inspect their actual compiled types.
-    if not isinstance(array, AnyArray) or array.get_type().element_type != dtype or array.element_shape():
-        raise QuadrantsTypeError(f"matmul: {name} must be a scalar {dtype} ndarray")
+    array = _unwrap(array)
+    if isinstance(array, ScalarField):
+        if array.dtype != dtype:
+            raise QuadrantsTypeError(f"matmul: {name} must be a scalar {dtype} tensor")
+        _check_dense_field(array, "matmul", name)
+    elif not isinstance(array, AnyArray) or array.get_type().element_type != dtype or array.element_shape():
+        raise QuadrantsTypeError(f"matmul: {name} must be a scalar {dtype} tensor")
     if len(array.shape) != rank:
         raise QuadrantsTypeError(f"matmul: {name} must have rank {rank}")
 
@@ -89,11 +119,11 @@ def _require_forward() -> None:
 
 @func(requires_top_level=True)
 def _write_csr(
-    row_ptr: NDArray[i32, 1],
-    col_idx: NDArray[i32, 1],
-    values: NDArray[f32, 1],
-    b: NDArray[f32, 2],
-    out: NDArray[f32, 2],
+    row_ptr: Tensor,
+    col_idx: Tensor,
+    values: Tensor,
+    b: Tensor,
+    out: Tensor,
     rows: i32,
     columns: i32,
 ) -> None:
@@ -141,7 +171,7 @@ def _write_csr(
 
 
 @kernel
-def _launch_csr_matmul(a: SparseMatrix, b: NDArray[f32, 2], out: NDArray[f32, 2]) -> None:
+def _launch_csr_matmul(a: SparseMatrix, b: Tensor, out: Tensor) -> None:
     _write_csr(a.row_ptr, a.col_idx, a.values, b, out, a.rows, a.columns)
 
 
@@ -154,14 +184,14 @@ def _host_matmul(a: Any, b: Any, *, out: Any) -> Any:
     if out.shape != (a.rows, b.shape[1]):
         raise ValueError("matmul: out must have shape (rows, K)")
     for source in (a.row_ptr, a.col_idx, a.values, b):
-        if out is source or out.arr is source.arr:
+        if _aliases(out, source):
             raise ValueError("matmul: out must not alias an input array")
     _launch_csr_matmul(a, b, out)
     return out
 
 
 @pyfunc
-def matmul(a: SparseMatrix, b: NDArray[f32, 2], out: NDArray[f32, 2]):
+def matmul(a: SparseMatrix, b: Tensor, out: Tensor):
     """Multiply a CSR ``SparseMatrix`` by a dense matrix into an existing output.
 
     Call ``qd.matmul(A, X, out=Y)`` from Python or at kernel top level. Python calls

@@ -6,12 +6,12 @@ from functools import reduce
 import numpy as np
 
 from quadrants._lib import core as _qd_core
+from quadrants._tensor_wrapper import Tensor
 from quadrants.lang._ndarray import Ndarray, ScalarNdarray
 from quadrants.lang.exception import QuadrantsRuntimeError
 from quadrants.lang.field import Field
 from quadrants.lang.impl import get_runtime
 from quadrants.types import f32, i32
-from quadrants.types.ndarray_type import NDArray
 
 _CSR_FIELDS = frozenset({"row_ptr", "col_idx", "values", "rows", "columns"})
 
@@ -35,9 +35,9 @@ class SparseMatrix:
         sm (SparseMatrix): another sparse matrix that will be built from.
     """
 
-    row_ptr: NDArray[i32, 1]
-    col_idx: NDArray[i32, 1]
-    values: NDArray[f32, 1]
+    row_ptr: Tensor
+    col_idx: Tensor
+    values: Tensor
     rows: i32
     columns: i32
 
@@ -61,9 +61,9 @@ class SparseMatrix:
 
     @staticmethod
     def from_csr(row_ptr, col_idx, values, *, shape) -> "SparseMatrix":
-        """Return a buffer-backed ``SparseMatrix`` borrowing the three native ndarrays.
+        """Return a buffer-backed ``SparseMatrix`` borrowing the three scalar tensors.
 
-        ``shape`` is ``(rows, columns)``. Multiply a dense ndarray into caller-owned output with
+        ``shape`` is ``(rows, columns)``. Multiply a dense tensor into caller-owned output with
         ``qd.matmul(A, X, out=Y)`` on the host or at the top level of a kernel.
         """
         from quadrants.linalg._csr import _from_csr  # noqa: I001  # pylint: disable=import-outside-toplevel

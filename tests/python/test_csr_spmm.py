@@ -634,3 +634,88 @@ def test_csr_public_exports():
     assert "CSRMatrix" not in qd.linalg.__all__
     assert not hasattr(qd.linalg, "CSRMatrix")
     assert "csr_spmm" not in qd.algorithms.__all__
+
+
+@qd.kernel
+def _apply_tensors(matrix: qd.linalg.SparseMatrix, rhs: qd.Tensor, out: qd.Tensor):
+    qd.matmul(matrix, rhs, out=out)
+
+
+@pytest.mark.parametrize("csr_backend", [qd.Backend.FIELD, qd.Backend.NDARRAY])
+@pytest.mark.parametrize("dense_backend", [qd.Backend.FIELD, qd.Backend.NDARRAY])
+@pytest.mark.parametrize("wrapped", [False, True])
+@test_utils.test(arch=[qd.cpu, qd.cuda, qd.metal])
+def test_csr_tensor_storage_and_calls(csr_backend, dense_backend, wrapped):
+    host = _host_case()
+    buffers = []
+    for index, data in enumerate(host):
+        tensor = qd.tensor(
+            qd.i32 if data.dtype == np.int32 else qd.f32,
+            shape=data.shape,
+            backend=csr_backend if index < 3 or index == 4 else dense_backend,
+        )
+        buffers.append(tensor if wrapped else tensor._unwrap())
+    # Allocate every Field before materializing the storage through from_numpy.
+    for tensor, data in zip(buffers, host):
+        tensor.from_numpy(data)
+    rp, ci, values, rhs, out = buffers
+    matrix = qd.linalg.SparseMatrix.from_csr(rp, ci, values, shape=(3, 3))
+    assert matrix.row_ptr is rp and matrix.col_idx is ci and matrix.values is values
+    assert qd.matmul(matrix, rhs, out=out) is out
+    np.testing.assert_array_equal(out.to_numpy(), _reference_dense_f64(*host[:-1]))
+
+    @qd.kernel
+    def update_and_multiply(matrix: qd.linalg.SparseMatrix, rhs: qd.Tensor, out: qd.Tensor):
+        for entry in range(4):
+            matrix.values[entry] *= 2
+        qd.matmul(matrix, rhs, out=out)
+
+    host[2][:4] *= 2
+    out.fill(-777)
+    update_and_multiply(matrix, rhs, out)
+    np.testing.assert_array_equal(out.to_numpy(), _reference_dense_f64(*host[:-1]))
+
+
+@pytest.mark.parametrize("backend", [qd.Backend.FIELD, qd.Backend.NDARRAY])
+@test_utils.test(arch=qd.cpu)
+def test_csr_tensor_aliases_through_distinct_wrappers(backend):
+    rp, ci, values = [_upload(array) for array in _host_case()[:3]]
+    matrix = qd.linalg.SparseMatrix.from_csr(rp, ci, values, shape=(3, 3))
+    rhs = qd.tensor(qd.f32, shape=(3, 2), backend=backend)
+    other_wrapper = qd.wrap(rhs._unwrap())
+    assert other_wrapper is not rhs
+    with pytest.raises(ValueError, match="alias"):
+        qd.matmul(matrix, rhs, out=other_wrapper)
+
+
+@pytest.mark.parametrize("invalid", ["dtype", "rank", "vector"])
+@test_utils.test(arch=qd.cpu)
+def test_csr_field_operand_validation(invalid):
+    rp, ci, values, rhs, out = [_upload(array) for array in _host_case()]
+    matrix = qd.linalg.SparseMatrix.from_csr(rp, ci, values, shape=(3, 3))
+    if invalid == "dtype":
+        wrong = qd.field(qd.i32, shape=(3, 2))
+    elif invalid == "rank":
+        wrong = qd.field(qd.f32, shape=6)
+    else:
+        wrong = qd.Vector.field(2, qd.f32, shape=(3, 2))
+    with pytest.raises(TypeError, match="b must"):
+        qd.matmul(matrix, wrong, out=out)
+    with pytest.raises(qd.QuadrantsCompilationError, match="b must"):
+        _apply_tensors(matrix, wrong, out)
+
+
+@test_utils.test(arch=qd.cpu, require=qd.extension.sparse)
+def test_csr_rejects_sparse_field_storage():
+    sparse_offsets = qd.field(qd.i32)
+    sparse_rhs = qd.field(qd.f32)
+    qd.root.pointer(qd.i, 4).place(sparse_offsets)
+    qd.root.pointer(qd.ij, (3, 2)).place(sparse_rhs)
+    rp, ci, values, rhs, out = [_upload(array) for array in _host_case()]
+    with pytest.raises(TypeError, match="dense Field"):
+        qd.linalg.SparseMatrix.from_csr(sparse_offsets, ci, values, shape=(3, 3))
+    matrix = qd.linalg.SparseMatrix.from_csr(rp, ci, values, shape=(3, 3))
+    with pytest.raises(TypeError, match="dense Field"):
+        qd.matmul(matrix, sparse_rhs, out=out)
+    with pytest.raises(qd.QuadrantsCompilationError, match="dense Field"):
+        _apply_tensors(matrix, sparse_rhs, out)
