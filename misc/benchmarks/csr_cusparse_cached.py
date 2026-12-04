@@ -59,13 +59,13 @@ class CachedSpMV:
         check(bind(self.lib, 'cusparseCreate', [C.POINTER(P)])(C.byref(self.handle)))
         check(bind(self.lib, 'cusparseSetPointerMode', [P, I])(self.handle, 0))
         check(bind(self.lib, 'cusparseSetStream', [P, P])(self.handle, None))
-        rows = x.shape[0]
+        rows, columns = y.shape[0], x.shape[0]
         # cuSPARSE enum values: INDEX_32I=2, INDEX_BASE_ZERO=0, CUDA_R_32F=0.
         check(bind(self.lib, 'cusparseCreateCsr', [C.POINTER(P), C.c_int64, C.c_int64, C.c_int64,
-                    P, P, P, I, I, I, I])(C.byref(self.matrix), rows, rows, values.shape[0],
+                    P, P, P, I, I, I, I])(C.byref(self.matrix), rows, columns, values.shape[0],
                     device_ptr(rp), device_ptr(ci), device_ptr(values), 2, 2, 0, 0))
         create_vec = bind(self.lib, 'cusparseCreateDnVec', [C.POINTER(P), C.c_int64, P, I])
-        check(create_vec(C.byref(self.xdesc), rows, device_ptr(x), 0))
+        check(create_vec(C.byref(self.xdesc), columns, device_ptr(x), 0))
         check(create_vec(C.byref(self.ydesc), rows, device_ptr(y), 0))
         self.alpha, self.beta = C.c_float(1), C.c_float(0)
         args = (self.handle, 0, C.byref(self.alpha), self.matrix, self.xdesc,
