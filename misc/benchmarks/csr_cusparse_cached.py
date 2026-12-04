@@ -142,12 +142,22 @@ def main():
         del builder
         methods['native_current_out'] = lambda: native.matrix.spmv(qd.lang.impl.get_runtime().prog, x1.arr, y1.arr)
         errors = {}
-        for name, method in methods.items():
+        validation_failures = {}
+        for name, method in list(methods.items()):
             for _ in range(20):
                 method()
             qd.sync()
             actual = (y2 if name.startswith('csr_') else y1).to_numpy().ravel()
-            np.testing.assert_allclose(actual, reference, rtol=2e-5, atol=2e-6)
+            try:
+                np.testing.assert_allclose(actual, reference, rtol=2e-5, atol=2e-6, err_msg=f"case {case_id}: {name}")
+            except AssertionError as error:
+                if name != 'native_current_out':
+                    raise
+                # Never report performance for an incorrect control result.
+                validation_failures[name] = str(error)
+                print(f"VALIDATION FAILURE case {case_id}: {name}: {error}", flush=True)
+                del methods[name]
+                continue
             errors[name] = float(np.max(np.abs(actual - reference)))
         if args.profile_method:
             call = methods[args.profile_method]
@@ -193,6 +203,8 @@ def main():
                           sha256=hashlib.sha256(rp.tobytes()+ci.tobytes()+values.tobytes()+x.tobytes()).hexdigest(),
                           scratch_bytes={k:p.scratch_bytes for k,p in plans.items()},
                           cusparse_version=next(iter(plans.values())).version, max_abs_errors=errors,
+                          validation_failures=validation_failures,
+                          loaded_cusparse_libraries=sorted({line.split()[-1] for line in Path("/proc/self/maps").read_text().splitlines() if "libcusparse" in line}),
                           repeats=repeats, samples_us=samples,
                           median_us={name:float(np.median(v)) for name,v in samples.items()})
             report['results'].append(result)
