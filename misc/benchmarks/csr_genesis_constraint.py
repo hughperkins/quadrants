@@ -17,12 +17,16 @@ import numpy as np
 import quadrants as qd
 
 from csr_cusparse_cached import CachedSpMV, bind, check
-from csr_native_comparison import apply_csr, upload
+from csr_native_comparison import upload
 
 CASES = [(1, 64, 96, 12), (32, 64, 96, 12), (256, 64, 96, 12),
          (1024, 64, 96, 12), (256, 128, 192, 24), (256, 256, 384, 48)]
 METHODS = ['pr_embedded', 'pr_split', 'cusparse_split', 'csr_row_fused']
 
+
+@qd.kernel(fastcache=True)
+def apply_csr(a: qd.linalg.SparseMatrix, x: qd.types.NDArray, y: qd.types.NDArray):
+    qd.matmul(a, x, out=y)
 
 @qd.func
 def force_value(ja, aref, diagonal, equality):
@@ -43,19 +47,19 @@ def gradient_loop(ma, applied, generalized_force, gradient):
         gradient[i, 0] = ma[i, 0] - applied[i, 0] - generalized_force[i, 0]
 
 
-@qd.kernel
+@qd.kernel(fastcache=True)
 def compute_force(ja: qd.types.NDArray, aref: qd.types.NDArray, diagonal: qd.types.NDArray,
                   equality: qd.types.NDArray, force: qd.types.NDArray):
     force_loop(ja, aref, diagonal, equality, force)
 
 
-@qd.kernel
+@qd.kernel(fastcache=True)
 def compute_gradient(ma: qd.types.NDArray, applied: qd.types.NDArray,
                      generalized_force: qd.types.NDArray, gradient: qd.types.NDArray):
     gradient_loop(ma, applied, generalized_force, gradient)
 
 
-@qd.kernel
+@qd.kernel(fastcache=True)
 def embedded(j: qd.linalg.SparseMatrix, jt: qd.linalg.SparseMatrix,
              qacc: qd.types.NDArray, aref: qd.types.NDArray, diagonal: qd.types.NDArray,
              equality: qd.types.NDArray, ma: qd.types.NDArray, applied: qd.types.NDArray,
@@ -67,7 +71,7 @@ def embedded(j: qd.linalg.SparseMatrix, jt: qd.linalg.SparseMatrix,
     gradient_loop(ma, applied, generalized_force, gradient)
 
 
-@qd.kernel
+@qd.kernel(fastcache=True)
 def row_fused(j: qd.linalg.SparseMatrix, jt: qd.linalg.SparseMatrix,
               qacc: qd.types.NDArray, aref: qd.types.NDArray, diagonal: qd.types.NDArray,
               equality: qd.types.NDArray, ma: qd.types.NDArray, applied: qd.types.NDArray,

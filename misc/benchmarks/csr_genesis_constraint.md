@@ -40,7 +40,8 @@ current storage or cooperative implementation. All matrices are generated; none 
 The fused version still writes every intermediate, including `J @ qacc` and generalized force. All four methods
 produce and validate the same arrays. It saves extra passes over those arrays but does not remove their storage.
 
-One Quadrants invocation can generate several GPU kernels. Nsight profiling counts the actual offloads and sums
+All Quadrants kernels use `fastcache=True`, matching the source Genesis kernel. Arguments and shapes stay stable;
+input contents may change. One Quadrants invocation can generate several GPU kernels. Nsight profiling counts the actual offloads and sums
 their execution time. GPU duration excludes launch gaps and memory copies; report it separately from wall time.
 This helps distinguish GPU work from Python overhead, but does not predict the exact cost of future compiler-side
 cuSPARSE integration. No CUDA Graph replay is used by any method.
