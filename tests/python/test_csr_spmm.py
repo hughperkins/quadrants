@@ -634,3 +634,69 @@ def test_csr_public_exports():
     assert "CSRMatrix" not in qd.linalg.__all__
     assert not hasattr(qd.linalg, "CSRMatrix")
     assert "csr_spmm" not in qd.algorithms.__all__
+
+
+@test_utils.test(arch=[qd.cpu, qd.cuda], require=qd.extension.data64, default_fp=qd.f32, fast_math=False)
+def test_csr_f64_preserves_values_and_accumulation_precision():
+    rp = _upload(np.array([0, 3, 4], np.int32))
+    ci = _upload(np.array([0, 1, 2, 0], np.int32))
+    values = qd.ndarray(qd.f64, shape=4)
+    values.from_numpy(np.array([2**24, 1, -(2**24), 1 + 2**-40], np.float64))
+    rhs = qd.ndarray(qd.f64, shape=(3, 2))
+    rhs.from_numpy(np.array([[1, 2], [1, 2], [1, 2]], np.float64))
+    out = qd.ndarray(qd.f64, shape=(2, 2))
+    matrix = qd.linalg.SparseMatrix.from_csr(rp, ci, values, shape=(2, 3))
+    assert matrix.dtype == qd.f64
+    assert matrix.values is values
+    expected = np.array([[1, 2], [1 + 2**-40, 2 + 2**-39]], np.float64)
+    assert qd.matmul(matrix, rhs, out=out) is out
+    np.testing.assert_array_equal(out.to_numpy(), expected)
+    out.fill(-777)
+    _apply(matrix, rhs, out)
+    np.testing.assert_array_equal(out.to_numpy(), expected)
+
+
+@pytest.mark.parametrize("dtype", [qd.f32, qd.f64])
+@pytest.mark.parametrize("operand", ["b", "out"])
+@test_utils.test(arch=[qd.cpu, qd.cuda], require=qd.extension.data64)
+def test_csr_rejects_mixed_float_dtypes(dtype, operand):
+    rp = _upload(np.array([0, 1], np.int32))
+    ci = _upload(np.array([0], np.int32))
+    values = qd.ndarray(dtype, shape=1)
+    values.fill(1)
+    matrix = qd.linalg.SparseMatrix.from_csr(rp, ci, values, shape=(1, 1))
+    rhs = qd.ndarray(dtype, shape=(1, 1))
+    out = qd.ndarray(dtype, shape=(1, 1))
+    wrong = qd.ndarray(qd.f64 if dtype == qd.f32 else qd.f32, shape=(1, 1))
+    args = (wrong, out) if operand == "b" else (rhs, wrong)
+    with pytest.raises(TypeError, match=f"{operand} must"):
+        qd.matmul(matrix, *args)
+    with pytest.raises(qd.QuadrantsCompilationError, match=f"{operand} must"):
+        _apply(matrix, *args)
+
+
+@test_utils.test(arch=qd.cpu)
+def test_csr_f64_byte_limit_uses_eight_bytes(monkeypatch):
+    from quadrants.linalg._csr import _check_array
+
+    narrow = qd.ndarray(qd.f32, shape=1)
+    wide = qd.ndarray(qd.f64, shape=1)
+    # Simulate large metadata without allocating gigabytes: 1 GiB in f32, 2 GiB in f64.
+    with monkeypatch.context() as patch:
+        patch.setattr(type(wide), "shape", property(lambda self: (2**28,)))
+        _check_array(narrow, qd.f32, 1, "values", "SparseMatrix.from_csr")
+        with pytest.raises(ValueError, match="bytes"):
+            _check_array(wide, qd.f64, 1, "values", "SparseMatrix.from_csr")
+
+
+@test_utils.test(arch=qd.cpu)
+def test_csr_f64_requires_backend_support(monkeypatch):
+    from quadrants.linalg import _csr
+
+    rp = _upload(np.array([0, 1], np.int32))
+    ci = _upload(np.array([0], np.int32))
+    values = qd.ndarray(qd.f64, shape=1)
+    # Exercise the unsupported-device diagnostic without requiring a Metal device.
+    monkeypatch.setattr(_csr._qd_core, "is_extension_supported", lambda arch, extension: False)
+    with pytest.raises(qd.QuadrantsRuntimeError, match="f64.*not supported"):
+        qd.linalg.SparseMatrix.from_csr(rp, ci, values, shape=(1, 1))

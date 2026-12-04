@@ -37,7 +37,7 @@ class SparseMatrix:
 
     row_offsets: NDArray[i32, 1]
     col_idx: NDArray[i32, 1]
-    values: NDArray[f32, 1]
+    values: NDArray[None, 1]
     rows: i32
     columns: i32
 

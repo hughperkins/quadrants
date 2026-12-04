@@ -20,19 +20,38 @@ from quadrants.lang.impl import (
     static,
 )
 from quadrants.lang.kernel_impl import func, kernel, pyfunc
+from quadrants.lang.ops import cast
 from quadrants.linalg.sparse_matrix import SparseMatrix
 from quadrants.types.ndarray_type import NDArray
-from quadrants.types.primitive_types import f32, i32
+from quadrants.types.primitive_types import f32, f64, i32
 
 __all__ = ["matmul"]
 
 _MAX_ELEMENTS = (2**31 - 1) // 4
 
 
+def _max_elements(dtype: Any) -> int:
+    return (2**31 - 1) // (8 if dtype == f64 else 4)
+
+
+def _value_dtype(values: Any) -> Any:
+    if isinstance(values, AnyArray):
+        dtype = values.get_type().element_type
+    elif isinstance(values, ScalarNdarray):
+        dtype = values.dtype
+    else:
+        raise QuadrantsTypeError("CSR values must be a scalar f32 or f64 Quadrants ndarray")
+    if dtype not in (f32, f64):
+        raise QuadrantsTypeError("CSR values must have dtype f32 or f64")
+    if dtype == f64 and not _qd_core.is_extension_supported(current_cfg().arch, _qd_core.Extension.data64):
+        raise QuadrantsRuntimeError("CSR f64 values are not supported on this backend")
+    return dtype
+
+
 def _check_array(array: Any, dtype: Any, rank: int, name: str, context: str) -> None:
     if not isinstance(array, ScalarNdarray) or array.dtype != dtype or len(array.shape) != rank:
         raise TypeError(f"{context}: {name} must be a scalar {dtype} Quadrants ndarray of rank {rank}")
-    if any(size <= 0 for size in array.shape) or math.prod(array.shape) > _MAX_ELEMENTS:
+    if any(size <= 0 for size in array.shape) or math.prod(array.shape) > _max_elements(dtype):
         raise ValueError(f"{context}: {name} must have positive dimensions and at most 2**31 - 1 bytes")
 
 
@@ -54,13 +73,14 @@ def _from_csr(
     rows, columns = int(shape[0]), int(shape[1])
     _check_array(row_offsets, i32, 1, "row_offsets", "SparseMatrix.from_csr")
     _check_array(col_idx, i32, 1, "col_idx", "SparseMatrix.from_csr")
-    _check_array(values, f32, 1, "values", "SparseMatrix.from_csr")
+    dtype = _value_dtype(values)
+    _check_array(values, dtype, 1, "values", "SparseMatrix.from_csr")
     if row_offsets.shape[0] != rows + 1:
         raise ValueError("SparseMatrix.from_csr: row_offsets must contain rows + 1 entries")
     if col_idx.shape != values.shape:
         raise ValueError("SparseMatrix.from_csr: col_idx and values must have equal capacity")
 
-    return cls(n=rows, m=columns, dtype=f32, _csr=(row_offsets, col_idx, values))
+    return cls(n=rows, m=columns, dtype=dtype, _csr=(row_offsets, col_idx, values))
 
 
 def _require_csr(matrix: Any) -> None:
@@ -91,18 +111,19 @@ def _require_forward() -> None:
 def _write_csr(
     row_offsets: NDArray[i32, 1],
     col_idx: NDArray[i32, 1],
-    values: NDArray[f32, 1],
-    b: NDArray[f32, 2],
-    out: NDArray[f32, 2],
+    values: NDArray[None, 1],
+    b: NDArray[None, 2],
+    out: NDArray[None, 2],
     rows: i32,
     columns: i32,
 ) -> None:
     _require_forward()
     _check_kernel_array(row_offsets, i32, 1, "row_offsets")
     _check_kernel_array(col_idx, i32, 1, "col_idx")
-    _check_kernel_array(values, f32, 1, "values")
-    _check_kernel_array(b, f32, 2, "b")
-    _check_kernel_array(out, f32, 2, "out")
+    max_values = static(_max_elements(_value_dtype(values)))
+    _check_kernel_array(values, _value_dtype(values), 1, "values")
+    _check_kernel_array(b, _value_dtype(values), 2, "b")
+    _check_kernel_array(out, _value_dtype(values), 2, "out")
 
     width = out.shape[1]
     # Division keeps validation within i32 even for incompatible runtime dimensions.
@@ -110,13 +131,13 @@ def _write_csr(
         rows > 0
         and columns > 0
         and width > 0
-        and width <= _MAX_ELEMENTS
-        and rows <= _MAX_ELEMENTS // max(width, 1)
-        and columns <= _MAX_ELEMENTS // max(width, 1)
+        and width <= max_values
+        and rows <= max_values // max(width, 1)
+        and columns <= max_values // max(width, 1)
         and row_offsets.shape[0] - 1 == rows
         and row_offsets.shape[0] <= _MAX_ELEMENTS
         and col_idx.shape[0] > 0
-        and col_idx.shape[0] <= _MAX_ELEMENTS
+        and col_idx.shape[0] <= max_values
         and col_idx.shape[0] == values.shape[0]
         and b.shape[0] == columns
         and b.shape[1] == width
@@ -130,7 +151,7 @@ def _write_csr(
     for element in range(extent):
         row = element // width
         col = element % width
-        acc = f32(0.0)
+        acc = cast(0.0, _value_dtype(values))
         for entry in range(row_offsets[row], row_offsets[row + 1]):
             acc += values[entry] * b[col_idx[entry], col]
         out[row, col] = acc
@@ -141,14 +162,14 @@ def _write_csr(
 
 
 @kernel
-def _launch_csr_matmul(a: SparseMatrix, b: NDArray[f32, 2], out: NDArray[f32, 2]) -> None:
+def _launch_csr_matmul(a: SparseMatrix, b: NDArray[None, 2], out: NDArray[None, 2]) -> None:
     _write_csr(a.row_offsets, a.col_idx, a.values, b, out, a.rows, a.columns)
 
 
 def _host_matmul(a: Any, b: Any, *, out: Any) -> Any:
     _require_csr(a)
-    _check_array(b, f32, 2, "b", "matmul")
-    _check_array(out, f32, 2, "out", "matmul")
+    _check_array(b, a.dtype, 2, "b", "matmul")
+    _check_array(out, a.dtype, 2, "out", "matmul")
     if b.shape[0] != a.columns:
         raise ValueError("matmul: b must have shape (columns, K)")
     if out.shape != (a.rows, b.shape[1]):
@@ -161,7 +182,7 @@ def _host_matmul(a: Any, b: Any, *, out: Any) -> Any:
 
 
 @pyfunc
-def matmul(a: SparseMatrix, b: NDArray[f32, 2], out: NDArray[f32, 2]):
+def matmul(a: SparseMatrix, b: NDArray[None, 2], out: NDArray[None, 2]):
     """Multiply a CSR ``SparseMatrix`` by a dense matrix into an existing output.
 
     Call ``qd.matmul(A, X, out=Y)`` from Python or at kernel top level. Python calls
