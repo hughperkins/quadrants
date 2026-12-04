@@ -1,0 +1,482 @@
+[
+  {
+    "case_id": 2,
+    "method": "csr_row_fused",
+    "operations": 100,
+    "kernels": [
+      [
+        "row_fused_c74_0_kernel_0_seria_1...",
+        100,
+        0.69536
+      ],
+      [
+        "row_fused_c74_0_kernel_1_range_2...",
+        100,
+        8.16511
+      ],
+      [
+        "row_fused_c74_0_kernel_2_seria_3...",
+        100,
+        0.6944
+      ],
+      [
+        "row_fused_c74_0_kernel_3_range_4...",
+        100,
+        8.12928
+      ]
+    ],
+    "kernel_us": 17.68415,
+    "kernels_per_operation": 4.0,
+    "copy_us": 0.4864
+  },
+  {
+    "case_id": 2,
+    "method": "cusparse_split",
+    "operations": 100,
+    "kernels": [
+      [
+        "vector_scalar_multiply_kernel",
+        200,
+        1.46848
+      ],
+      [
+        "csrmv_v3_kernel",
+        200,
+        5.45888
+      ],
+      [
+        "compute_force_c68_0_kernel_0_s_1...",
+        100,
+        0.70208
+      ],
+      [
+        "compute_force_c68_0_kernel_1_r_2...",
+        100,
+        8.02496
+      ],
+      [
+        "compute_gradient_c70_0_kernel__3...",
+        100,
+        0.7008
+      ],
+      [
+        "compute_gradient_c70_0_kernel__4...",
+        100,
+        8.016
+      ]
+    ],
+    "kernel_us": 24.371199999999998,
+    "kernels_per_operation": 8.0,
+    "copy_us": 0.91904
+  },
+  {
+    "case_id": 2,
+    "method": "pr_embedded",
+    "operations": 100,
+    "kernels": [
+      [
+        "embedded_c72_0_kernel_0_serial",
+        100,
+        1.2352
+      ],
+      [
+        "embedded_c72_0_kernel_2_serial",
+        100,
+        0.69536
+      ],
+      [
+        "embedded_c72_0_kernel_4_serial",
+        100,
+        1.41344
+      ],
+      [
+        "embedded_c72_0_kernel_6_serial",
+        100,
+        0.69696
+      ],
+      [
+        "embedded_c72_0_kernel_1_range__1...",
+        100,
+        8.15805
+      ],
+      [
+        "embedded_c72_0_kernel_3_range__2...",
+        100,
+        8.01087
+      ],
+      [
+        "embedded_c72_0_kernel_5_range__3...",
+        100,
+        8.15711
+      ],
+      [
+        "embedded_c72_0_kernel_7_range__4...",
+        100,
+        8.00128
+      ]
+    ],
+    "kernel_us": 36.368269999999995,
+    "kernels_per_operation": 8.0,
+    "copy_us": 0.48768
+  },
+  {
+    "case_id": 2,
+    "method": "pr_split",
+    "operations": 100,
+    "kernels": [
+      [
+        "apply_csr_c66_0_kernel_0_seria_1...",
+        200,
+        2.16608
+      ],
+      [
+        "apply_csr_c66_0_kernel_1_range_2...",
+        200,
+        16.26624
+      ],
+      [
+        "compute_force_c68_0_kernel_0_s_3...",
+        100,
+        0.69888
+      ],
+      [
+        "compute_force_c68_0_kernel_1_r_4...",
+        100,
+        8.01215
+      ],
+      [
+        "compute_gradient_c70_0_kernel__5...",
+        100,
+        0.69888
+      ],
+      [
+        "compute_gradient_c70_0_kernel__6...",
+        100,
+        8.00512
+      ]
+    ],
+    "kernel_us": 35.84735,
+    "kernels_per_operation": 8.0,
+    "copy_us": 1.83968
+  },
+  {
+    "case_id": 4,
+    "method": "csr_row_fused",
+    "operations": 100,
+    "kernels": [
+      [
+        "row_fused_c74_0_kernel_0_seria_1...",
+        100,
+        0.69824
+      ],
+      [
+        "row_fused_c74_0_kernel_1_range_2...",
+        100,
+        8.2992
+      ],
+      [
+        "row_fused_c74_0_kernel_2_seria_3...",
+        100,
+        0.696
+      ],
+      [
+        "row_fused_c74_0_kernel_3_range_4...",
+        100,
+        8.25728
+      ]
+    ],
+    "kernel_us": 17.95072,
+    "kernels_per_operation": 4.0,
+    "copy_us": 0.48416
+  },
+  {
+    "case_id": 4,
+    "method": "cusparse_split",
+    "operations": 100,
+    "kernels": [
+      [
+        "vector_scalar_multiply_kernel",
+        200,
+        1.46944
+      ],
+      [
+        "csrmv_v3_kernel",
+        200,
+        6.79393
+      ],
+      [
+        "compute_force_c68_0_kernel_0_s_1...",
+        100,
+        0.70016
+      ],
+      [
+        "compute_force_c68_0_kernel_1_r_2...",
+        100,
+        8.04544
+      ],
+      [
+        "compute_gradient_c70_0_kernel__3...",
+        100,
+        0.70304
+      ],
+      [
+        "compute_gradient_c70_0_kernel__4...",
+        100,
+        8.03392
+      ]
+    ],
+    "kernel_us": 25.745929999999998,
+    "kernels_per_operation": 8.0,
+    "copy_us": 0.94176
+  },
+  {
+    "case_id": 4,
+    "method": "pr_embedded",
+    "operations": 100,
+    "kernels": [
+      [
+        "embedded_c72_0_kernel_0_serial",
+        100,
+        1.22688
+      ],
+      [
+        "embedded_c72_0_kernel_2_serial",
+        100,
+        0.69856
+      ],
+      [
+        "embedded_c72_0_kernel_4_serial",
+        100,
+        1.4064
+      ],
+      [
+        "embedded_c72_0_kernel_6_serial",
+        100,
+        0.69792
+      ],
+      [
+        "embedded_c72_0_kernel_1_range__1...",
+        100,
+        8.27456
+      ],
+      [
+        "embedded_c72_0_kernel_3_range__2...",
+        100,
+        8.0256
+      ],
+      [
+        "embedded_c72_0_kernel_5_range__3...",
+        100,
+        8.29952
+      ],
+      [
+        "embedded_c72_0_kernel_7_range__4...",
+        100,
+        8.01216
+      ]
+    ],
+    "kernel_us": 36.6416,
+    "kernels_per_operation": 8.0,
+    "copy_us": 0.47488
+  },
+  {
+    "case_id": 4,
+    "method": "pr_split",
+    "operations": 100,
+    "kernels": [
+      [
+        "apply_csr_c66_0_kernel_0_seria_1...",
+        200,
+        2.18912
+      ],
+      [
+        "apply_csr_c66_0_kernel_1_range_2...",
+        200,
+        16.56128
+      ],
+      [
+        "compute_force_c68_0_kernel_0_s_3...",
+        100,
+        0.69632
+      ],
+      [
+        "compute_force_c68_0_kernel_1_r_4...",
+        100,
+        8.03584
+      ],
+      [
+        "compute_gradient_c70_0_kernel__5...",
+        100,
+        0.69824
+      ],
+      [
+        "compute_gradient_c70_0_kernel__6...",
+        100,
+        8.01792
+      ]
+    ],
+    "kernel_us": 36.19872,
+    "kernels_per_operation": 8.0,
+    "copy_us": 1.90144
+  },
+  {
+    "case_id": 5,
+    "method": "csr_row_fused",
+    "operations": 100,
+    "kernels": [
+      [
+        "row_fused_c74_0_kernel_0_seria_1...",
+        100,
+        0.69664
+      ],
+      [
+        "row_fused_c74_0_kernel_1_range_2...",
+        100,
+        12.72737
+      ],
+      [
+        "row_fused_c74_0_kernel_2_seria_3...",
+        100,
+        0.68352
+      ],
+      [
+        "row_fused_c74_0_kernel_3_range_4...",
+        100,
+        11.63041
+      ]
+    ],
+    "kernel_us": 25.737940000000002,
+    "kernels_per_operation": 4.0,
+    "copy_us": 0.48992
+  },
+  {
+    "case_id": 5,
+    "method": "cusparse_split",
+    "operations": 100,
+    "kernels": [
+      [
+        "vector_scalar_multiply_kernel",
+        200,
+        1.48416
+      ],
+      [
+        "csrmv_v3_kernel",
+        200,
+        16.65312
+      ],
+      [
+        "compute_force_c68_0_kernel_0_s_1...",
+        100,
+        0.70592
+      ],
+      [
+        "compute_force_c68_0_kernel_1_r_2...",
+        100,
+        8.08961
+      ],
+      [
+        "compute_gradient_c70_0_kernel__3...",
+        100,
+        0.70592
+      ],
+      [
+        "compute_gradient_c70_0_kernel__4...",
+        100,
+        8.08
+      ]
+    ],
+    "kernel_us": 35.71873,
+    "kernels_per_operation": 8.0,
+    "copy_us": 1.0432
+  },
+  {
+    "case_id": 5,
+    "method": "pr_embedded",
+    "operations": 100,
+    "kernels": [
+      [
+        "embedded_c72_0_kernel_0_serial",
+        100,
+        1.22912
+      ],
+      [
+        "embedded_c72_0_kernel_1_range__1...",
+        100,
+        12.58017
+      ],
+      [
+        "embedded_c72_0_kernel_2_serial",
+        100,
+        0.68736
+      ],
+      [
+        "embedded_c72_0_kernel_4_serial",
+        100,
+        1.41665
+      ],
+      [
+        "embedded_c72_0_kernel_3_range__2...",
+        100,
+        8.008
+      ],
+      [
+        "embedded_c72_0_kernel_5_range__3...",
+        100,
+        11.89248
+      ],
+      [
+        "embedded_c72_0_kernel_6_serial",
+        100,
+        0.68256
+      ],
+      [
+        "embedded_c72_0_kernel_7_range__4...",
+        100,
+        7.98368
+      ]
+    ],
+    "kernel_us": 44.48002,
+    "kernels_per_operation": 8.0,
+    "copy_us": 0.47296
+  },
+  {
+    "case_id": 5,
+    "method": "pr_split",
+    "operations": 100,
+    "kernels": [
+      [
+        "apply_csr_c66_0_kernel_0_seria_1...",
+        200,
+        2.19072
+      ],
+      [
+        "apply_csr_c66_0_kernel_1_range_2...",
+        200,
+        24.56128
+      ],
+      [
+        "compute_force_c68_0_kernel_0_s_3...",
+        100,
+        0.70272
+      ],
+      [
+        "compute_force_c68_0_kernel_1_r_4...",
+        100,
+        8.08929
+      ],
+      [
+        "compute_gradient_c70_0_kernel__5...",
+        100,
+        0.70016
+      ],
+      [
+        "compute_gradient_c70_0_kernel__6...",
+        100,
+        8.07616
+      ]
+    ],
+    "kernel_us": 44.32033,
+    "kernels_per_operation": 8.0,
+    "copy_us": 1.90752
+  }
+]

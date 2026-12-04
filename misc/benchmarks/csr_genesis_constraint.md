@@ -34,8 +34,8 @@ current storage or cooperative implementation. All matrices are generated; none 
    Quadrants kernel. Its timing includes the extra Python calls.
 4. `csr_row_fused`: one `@qd.kernel` with two top-level row loops. Each loop performs its sparse dot product and
    adjacent arithmetic in the same thread. It accesses the PR's tensors directly, bypassing `qd.matmul`. This is
-   hand-written benchmark code, **not a capability automatically supplied by the PR's matmul**. It uses compile-time
-   matrix dimensions and assumes valid buffers, avoiding the PR's runtime shape checks.
+   hand-written benchmark code, **not a capability automatically supplied by the PR's matmul**. It uses stored
+   matrix dimensions as loop bounds and assumes valid buffers, avoiding the PR's runtime shape checks.
 
 The fused version still writes every intermediate, including `J @ qacc` and generalized force. All four methods
 produce and validate the same arrays. It saves extra passes over those arrays but does not remove their storage.
@@ -80,3 +80,66 @@ nsys profile --trace=cuda --sample=none --cpuctxsw=none \
 
 Repeat profiling with `pr_split`, `cusparse_split`, and `csr_row_fused`. Each captured region contains 100 warmed
 complete sequences. All four methods are compiled and validated before capture begins.
+
+## Recorded results
+
+RTX PRO 6000 Blackwell Server Edition, driver 595.112.07, cuSPARSE version code 12510. PR #967 Python sources
+(commit `c7756f171`) over the Quadrants 1.4.0 native wheel (native commit `b2f658e5`). Python 3.12.16, NumPy 2.5.5.
+Benchmark commit `a27073f57`. Cluster s3 job 159662. The values below are complete sequence times, in microseconds,
+including Python overhead. These are medians of seven blocks, not individually synchronized single-call latencies.
+
+| Batch | DOFs / env | Constraint capacity / env | Max entries / row | PR embedded | PR split | Cached cuSPARSE split | Hand-written row fusion |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 64 | 96 | 12 | 123.96 | 154.85 | 48.61 | 106.35 |
+| 32 | 64 | 96 | 12 | 123.53 | 154.81 | 48.87 | 105.51 |
+| 256 | 64 | 96 | 12 | 122.00 | 153.49 | 48.54 | 104.39 |
+| 1024 | 64 | 96 | 12 | 121.40 | 153.34 | 48.29 | 103.74 |
+| 256 | 128 | 192 | 24 | 121.59 | 153.62 | 48.12 | 103.96 |
+| 256 | 256 | 384 | 48 | 122.25 | 152.43 | 48.58 | 104.17 |
+
+GPU profiles use 100 complete warmed sequences. Kernel times are the sum of device kernel durations divided by 100.
+Copy duration is listed separately. Neither includes launch gaps. These are measurements of the listed execution
+paths, not predictions of performance after adding compiler-side cuSPARSE invocation.
+
+| Case | Method | GPU kernels / sequence | Kernel time (µs) | Copy time (µs) |
+|---:|---|---:|---:|---:|
+| 2 | csr_row_fused | 4 | 17.68 | 0.49 |
+| 2 | cusparse_split | 8 | 24.37 | 0.92 |
+| 2 | pr_embedded | 8 | 36.37 | 0.49 |
+| 2 | pr_split | 8 | 35.85 | 1.84 |
+| 4 | csr_row_fused | 4 | 17.95 | 0.48 |
+| 4 | cusparse_split | 8 | 25.75 | 0.94 |
+| 4 | pr_embedded | 8 | 36.64 | 0.47 |
+| 4 | pr_split | 8 | 36.20 | 1.90 |
+| 5 | csr_row_fused | 4 | 25.74 | 0.49 |
+| 5 | cusparse_split | 8 | 35.72 | 1.04 |
+| 5 | pr_embedded | 8 | 44.48 | 0.47 |
+| 5 | pr_split | 8 | 44.32 | 1.91 |
+
+Case numbers are zero-based table rows. All methods passed float64 reference comparisons for all four arrays,
+both before timing and after changing acceleration. The force activation and both sparse products therefore
+participate in correctness validation. Full errors and every timing sample are retained below.
+
+[Raw samples and validation](results/csr_genesis_constraint_blackwell.json) ·
+[GPU kernel breakdown](results/csr_genesis_constraint_blackwell_profiles.json)
+
+### Interpretation
+
+For case 4 (256 environments, 128 degrees of freedom, 192 constraint slots), GPU kernel time is 36.64 µs for the PR
+sequence, 25.75 µs for the cuSPARSE sequence, and 17.95 µs for direct CSR row fusion. Row fusion removes two array
+passes and their setup offloads: the profiler records four GPU kernels rather than eight. Each of the two fused
+parallel loops still has a serial setup offload. Two source loops therefore do not mean two GPU launches.
+
+This demonstrates an advantage of direct sparse access inside row-wise solver code. The current PR does not
+provide that fusion automatically through `qd.matmul`. It also does not establish an inherent advantage of
+ndarray-owned storage: a native matrix exposing the same CSR arrays could support the same row loops.
+
+Measured complete-call times still favor cuSPARSE: 48.12 µs versus 121.59 µs for the PR and 103.96 µs for row fusion
+in case 4. The combined Quadrants kernels take two sparse objects and ten array arguments. Their host launch path
+is significant even with `fastcache=True`. These totals are not a measurement of a larger Genesis kernel that is
+already being launched. Conversely, the GPU-only sums do not include launch gaps, so they are not full sequence
+latencies. Neither number alone answers the performance of future integrated cuSPARSE dispatch.
+
+The practical result is that row-level fusion is worth exploring for Genesis. Keeping tensor-backed storage permits
+both that approach and vendor multiplication. The next production decision needs actual scene sparsity, layout,
+and contact-update costs; those are deliberately absent from this generated-data experiment.

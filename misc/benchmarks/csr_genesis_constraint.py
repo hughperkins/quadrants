@@ -77,7 +77,7 @@ def row_fused(j: qd.linalg.SparseMatrix, jt: qd.linalg.SparseMatrix,
               equality: qd.types.NDArray, ma: qd.types.NDArray, applied: qd.types.NDArray,
               ja: qd.types.NDArray, force: qd.types.NDArray, generalized_force: qd.types.NDArray,
               gradient: qd.types.NDArray):
-    # An explicit alternative, not the PR's qd.matmul implementation. Static dimensions are known at compilation.
+    # An explicit alternative, not the PR's qd.matmul implementation. Bounds use stored matrix dimensions.
     for row in range(j.rows):
         total = qd.f32(0.0)
         for entry in range(j.row_ptr[row], j.row_ptr[row + 1]):
