@@ -13,7 +13,7 @@ from quadrants.lang.impl import get_runtime
 from quadrants.types import f32, i32
 from quadrants.types.ndarray_type import NDArray
 
-_CSR_FIELDS = frozenset({"row_ptr", "col_idx", "values", "rows", "columns"})
+_CSR_FIELDS = frozenset({"row_offsets", "col_idx", "values", "rows", "columns"})
 
 
 def _reject_csr_operand(other):
@@ -35,7 +35,7 @@ class SparseMatrix:
         sm (SparseMatrix): another sparse matrix that will be built from.
     """
 
-    row_ptr: NDArray[i32, 1]
+    row_offsets: NDArray[i32, 1]
     col_idx: NDArray[i32, 1]
     values: NDArray[f32, 1]
     rows: i32
@@ -48,7 +48,7 @@ class SparseMatrix:
             self.n = self.rows = n
             self.m = self.columns = m
             self.matrix = None
-            self.row_ptr, self.col_idx, self.values = _csr
+            self.row_offsets, self.col_idx, self.values = _csr
             self._is_csr = True
         elif sm is None:
             self.n = n
@@ -60,7 +60,7 @@ class SparseMatrix:
             self.matrix = sm
 
     @staticmethod
-    def from_csr(row_ptr, col_idx, values, *, shape) -> "SparseMatrix":
+    def from_csr(row_offsets, col_idx, values, *, shape) -> "SparseMatrix":
         """Return a buffer-backed ``SparseMatrix`` borrowing the three native ndarrays.
 
         ``shape`` is ``(rows, columns)``. Multiply a dense ndarray into caller-owned output with
@@ -68,7 +68,7 @@ class SparseMatrix:
         """
         from quadrants.linalg._csr import _from_csr  # noqa: I001  # pylint: disable=import-outside-toplevel
 
-        return _from_csr(SparseMatrix, row_ptr, col_idx, values, shape=shape)
+        return _from_csr(SparseMatrix, row_offsets, col_idx, values, shape=shape)
 
     def _require_native(self):
         if self.matrix is None:

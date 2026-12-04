@@ -15,8 +15,8 @@ def _apply(matrix: qd.linalg.SparseMatrix, rhs: qd.types.NDArray, out: qd.types.
     qd.matmul(matrix, rhs, out=out)
 
 
-def _multiply(row_ptr, col_idx, values, rhs, out):
-    matrix = qd.linalg.SparseMatrix.from_csr(row_ptr, col_idx, values, shape=(out.shape[0], rhs.shape[0]))
+def _multiply(row_offsets, col_idx, values, rhs, out):
+    matrix = qd.linalg.SparseMatrix.from_csr(row_offsets, col_idx, values, shape=(out.shape[0], rhs.shape[0]))
     _apply(matrix, rhs, out)
 
 
@@ -26,29 +26,29 @@ def _upload(array):
     return result
 
 
-def _reference_ordered_f32(row_ptr, col_idx, values, rhs):
-    result = np.zeros((len(row_ptr) - 1, rhs.shape[1]), dtype=np.float32)
+def _reference_ordered_f32(row_offsets, col_idx, values, rhs):
+    result = np.zeros((len(row_offsets) - 1, rhs.shape[1]), dtype=np.float32)
     for row in range(result.shape[0]):
         for column in range(result.shape[1]):
-            for entry in range(int(row_ptr[row]), int(row_ptr[row + 1])):
+            for entry in range(int(row_offsets[row]), int(row_offsets[row + 1])):
                 result[row, column] = np.float32(
                     result[row, column] + np.float32(values[entry] * rhs[col_idx[entry], column])
                 )
     return result
 
 
-def _reference_dense_f64(row_ptr, col_idx, values, rhs):
-    dense = np.zeros((len(row_ptr) - 1, rhs.shape[0]), dtype=np.float64)
+def _reference_dense_f64(row_offsets, col_idx, values, rhs):
+    dense = np.zeros((len(row_offsets) - 1, rhs.shape[0]), dtype=np.float64)
     for row in range(dense.shape[0]):
-        start, end = int(row_ptr[row]), int(row_ptr[row + 1])
+        start, end = int(row_offsets[row]), int(row_offsets[row + 1])
         np.add.at(dense[row], col_idx[start:end], values[start:end].astype(np.float64))
     return dense @ rhs.astype(np.float64)
 
 
-def _error_budget(row_ptr, col_idx, values, rhs):
-    result = np.empty((len(row_ptr) - 1, rhs.shape[1]), dtype=np.float64)
+def _error_budget(row_offsets, col_idx, values, rhs):
+    result = np.empty((len(row_offsets) - 1, rhs.shape[1]), dtype=np.float64)
     for row in range(result.shape[0]):
-        start, end = int(row_ptr[row]), int(row_ptr[row + 1])
+        start, end = int(row_offsets[row]), int(row_offsets[row + 1])
         nu = 2 * (end - start) * 2.0**-24
         magnitude = np.zeros(rhs.shape[1], dtype=np.float64)
         for entry in range(start, end):
@@ -213,13 +213,13 @@ def test_csr_spmm_updated_values_and_rhs_in_existing_buffers():
 def test_csr_spmm_producer_two_calls_and_consumer():
     # Cross workgroups and read distant producers, so launch ordering is exercised beyond one workgroup.
     rows, cols = 257, 33
-    row_ptr = np.arange(rows + 1, dtype=np.int32) * 2
+    row_offsets = np.arange(rows + 1, dtype=np.int32) * 2
     row_ids = np.arange(rows, dtype=np.int32)
     col_idx = np.stack(((row_ids + 130) % rows, (row_ids + 1) % rows), axis=1).reshape(-1)
     values = np.tile(np.array([0.5, -0.25], dtype=np.float32), rows)
     rhs = np.zeros((rows, cols), dtype=np.float32)
     output = np.full_like(rhs, -777)
-    rp, ci, v, x, y = [_upload(array) for array in (row_ptr, col_idx, values, rhs, output)]
+    rp, ci, v, x, y = [_upload(array) for array in (row_offsets, col_idx, values, rhs, output)]
     intermediate = _upload(output)
 
     @qd.kernel
@@ -239,8 +239,8 @@ def test_csr_spmm_producer_two_calls_and_consumer():
     pipeline(qd.linalg.SparseMatrix.from_csr(rp, ci, v, shape=(rows, rows)), x, intermediate, y)
     produced = (np.arange(rows, dtype=np.float32)[:, None] + 1) / 4
     produced = produced + np.arange(cols, dtype=np.float32)[None, :] / 8
-    first = _reference_dense_f64(row_ptr, col_idx, values, produced)
-    second = _reference_dense_f64(row_ptr, col_idx, values, first.astype(np.float32))
+    first = _reference_dense_f64(row_offsets, col_idx, values, produced)
+    second = _reference_dense_f64(row_offsets, col_idx, values, first.astype(np.float32))
     np.testing.assert_array_equal(x.to_numpy(), produced)
     np.testing.assert_array_equal(intermediate.to_numpy(), first)
     np.testing.assert_array_equal(y.to_numpy(), second * 0.5 + 1)
@@ -248,14 +248,14 @@ def test_csr_spmm_producer_two_calls_and_consumer():
 
 @test_utils.test(arch=[qd.cpu, qd.metal, qd.cuda])
 def test_csr_spmm_ping_pong_recurrence():
-    row_ptr = np.array([0, 2, 3, 4], dtype=np.int32)
+    row_offsets = np.array([0, 2, 3, 4], dtype=np.int32)
     col_idx = np.array([2, 0, 1, 0], dtype=np.int32)
     values = np.array([0.5, -0.25, 0.5, 0.25], dtype=np.float32)
     expected = np.arange(9, dtype=np.float32).reshape(3, 3) / 8
     rp, ci, v, previous, following = [
         _upload(array)
         for array in (
-            row_ptr,
+            row_offsets,
             col_idx,
             values,
             expected,
@@ -265,7 +265,7 @@ def test_csr_spmm_ping_pong_recurrence():
     for _ in range(4):
         retained = previous.to_numpy()
         _multiply(rp, ci, v, previous, following)
-        expected = _reference_dense_f64(row_ptr, col_idx, values, expected).astype(np.float32)
+        expected = _reference_dense_f64(row_offsets, col_idx, values, expected).astype(np.float32)
         np.testing.assert_array_equal(following.to_numpy(), expected)
         np.testing.assert_array_equal(previous.to_numpy(), retained)
         previous, following = following, previous
@@ -273,21 +273,21 @@ def test_csr_spmm_ping_pong_recurrence():
 
 @test_utils.test(arch=[qd.cpu, qd.metal, qd.cuda])
 def test_csr_spmm_shared_column_and_block_diagonal_batches():
-    row_ptr = np.array([0, 2, 3], dtype=np.int32)
+    row_offsets = np.array([0, 2, 3], dtype=np.int32)
     col_idx = np.array([2, 0, 1], dtype=np.int32)
     values = np.array([0.5, -0.25, 2], dtype=np.float32)
     trials = [np.arange(6, dtype=np.float32).reshape(3, 2) / 8 + trial for trial in range(3)]
     packed_rhs = np.concatenate(trials, axis=1)
     actual = _execute(
-        [row_ptr, col_idx, values, packed_rhs, np.full((2, 6), -777, dtype=np.float32)],
+        [row_offsets, col_idx, values, packed_rhs, np.full((2, 6), -777, dtype=np.float32)],
         exact=True,
     )
-    expected = np.concatenate([_reference_dense_f64(row_ptr, col_idx, values, x) for x in trials], axis=1)
+    expected = np.concatenate([_reference_dense_f64(row_offsets, col_idx, values, x) for x in trials], axis=1)
     np.testing.assert_array_equal(actual, expected)
 
     # Different shapes and coefficients packed into a block-diagonal sparse matrix.
     blocks = [
-        (row_ptr, col_idx, values, np.arange(9, dtype=np.float32).reshape(3, 3) / 8),
+        (row_offsets, col_idx, values, np.arange(9, dtype=np.float32).reshape(3, 3) / 8),
         (
             np.array([0, 2], dtype=np.int32),
             np.array([1, 0], dtype=np.int32),
@@ -369,11 +369,11 @@ def test_csr_spmm_float32_accumulator_with_float64_default():
 def test_csr_host_matmul_borrows_buffers_and_reads_current_contents():
     host = _host_case()
     rp, ci, values, rhs, out = [_upload(array) for array in host]
-    matrix = qd.linalg.SparseMatrix.from_csr(rp, ci, values, shape=(3, 3))
+    matrix = qd.linalg.SparseMatrix.from_csr(row_offsets=rp, col_idx=ci, values=values, shape=(3, 3))
     assert isinstance(matrix, qd.linalg.SparseMatrix)
     assert matrix.shape == (3, 3)
     assert repr(matrix) == "<SparseMatrix (CSR) shape=(3, 3)>"
-    assert (matrix.row_ptr, matrix.col_idx, matrix.values) == (rp, ci, values)
+    assert (matrix.row_offsets, matrix.col_idx, matrix.values) == (rp, ci, values)
     with pytest.raises(FrozenInstanceError):
         matrix.rows = 4
     with pytest.raises(FrozenInstanceError):
@@ -454,7 +454,7 @@ def test_csr_matmul_ordinary_argument_binding(style):
 def test_csr_matmul_rejects_unrelated_dataclass():
     @dataclass
     class Unrelated:
-        row_ptr: qd.types.NDArray
+        row_offsets: qd.types.NDArray
         col_idx: qd.types.NDArray
         values: qd.types.NDArray
         rows: int

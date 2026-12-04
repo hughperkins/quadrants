@@ -38,7 +38,7 @@ def _check_array(array: Any, dtype: Any, rank: int, name: str, context: str) -> 
 
 def _from_csr(
     cls: type[SparseMatrix],
-    row_ptr: Any,
+    row_offsets: Any,
     col_idx: Any,
     values: Any,
     *,
@@ -52,15 +52,15 @@ def _from_csr(
         if not 0 < dimension <= _MAX_ELEMENTS:
             raise ValueError(f"SparseMatrix.from_csr: {name} must be positive and fit signed i32 byte addressing")
     rows, columns = int(shape[0]), int(shape[1])
-    _check_array(row_ptr, i32, 1, "row_ptr", "SparseMatrix.from_csr")
+    _check_array(row_offsets, i32, 1, "row_offsets", "SparseMatrix.from_csr")
     _check_array(col_idx, i32, 1, "col_idx", "SparseMatrix.from_csr")
     _check_array(values, f32, 1, "values", "SparseMatrix.from_csr")
-    if row_ptr.shape[0] != rows + 1:
-        raise ValueError("SparseMatrix.from_csr: row_ptr must contain rows + 1 entries")
+    if row_offsets.shape[0] != rows + 1:
+        raise ValueError("SparseMatrix.from_csr: row_offsets must contain rows + 1 entries")
     if col_idx.shape != values.shape:
         raise ValueError("SparseMatrix.from_csr: col_idx and values must have equal capacity")
 
-    return cls(n=rows, m=columns, dtype=f32, _csr=(row_ptr, col_idx, values))
+    return cls(n=rows, m=columns, dtype=f32, _csr=(row_offsets, col_idx, values))
 
 
 def _require_csr(matrix: Any) -> None:
@@ -89,7 +89,7 @@ def _require_forward() -> None:
 
 @func(requires_top_level=True)
 def _write_csr(
-    row_ptr: NDArray[i32, 1],
+    row_offsets: NDArray[i32, 1],
     col_idx: NDArray[i32, 1],
     values: NDArray[f32, 1],
     b: NDArray[f32, 2],
@@ -98,7 +98,7 @@ def _write_csr(
     columns: i32,
 ) -> None:
     _require_forward()
-    _check_kernel_array(row_ptr, i32, 1, "row_ptr")
+    _check_kernel_array(row_offsets, i32, 1, "row_offsets")
     _check_kernel_array(col_idx, i32, 1, "col_idx")
     _check_kernel_array(values, f32, 1, "values")
     _check_kernel_array(b, f32, 2, "b")
@@ -113,8 +113,8 @@ def _write_csr(
         and width <= _MAX_ELEMENTS
         and rows <= _MAX_ELEMENTS // max(width, 1)
         and columns <= _MAX_ELEMENTS // max(width, 1)
-        and row_ptr.shape[0] - 1 == rows
-        and row_ptr.shape[0] <= _MAX_ELEMENTS
+        and row_offsets.shape[0] - 1 == rows
+        and row_offsets.shape[0] <= _MAX_ELEMENTS
         and col_idx.shape[0] > 0
         and col_idx.shape[0] <= _MAX_ELEMENTS
         and col_idx.shape[0] == values.shape[0]
@@ -131,7 +131,7 @@ def _write_csr(
         row = element // width
         col = element % width
         acc = f32(0.0)
-        for entry in range(row_ptr[row], row_ptr[row + 1]):
+        for entry in range(row_offsets[row], row_offsets[row + 1]):
             acc += values[entry] * b[col_idx[entry], col]
         out[row, col] = acc
 
@@ -142,7 +142,7 @@ def _write_csr(
 
 @kernel
 def _launch_csr_matmul(a: SparseMatrix, b: NDArray[f32, 2], out: NDArray[f32, 2]) -> None:
-    _write_csr(a.row_ptr, a.col_idx, a.values, b, out, a.rows, a.columns)
+    _write_csr(a.row_offsets, a.col_idx, a.values, b, out, a.rows, a.columns)
 
 
 def _host_matmul(a: Any, b: Any, *, out: Any) -> Any:
@@ -153,7 +153,7 @@ def _host_matmul(a: Any, b: Any, *, out: Any) -> Any:
         raise ValueError("matmul: b must have shape (columns, K)")
     if out.shape != (a.rows, b.shape[1]):
         raise ValueError("matmul: out must have shape (rows, K)")
-    for source in (a.row_ptr, a.col_idx, a.values, b):
+    for source in (a.row_offsets, a.col_idx, a.values, b):
         if out is source or out.arr is source.arr:
             raise ValueError("matmul: out must not alias an input array")
     _launch_csr_matmul(a, b, out)
@@ -169,7 +169,7 @@ def matmul(a: SparseMatrix, b: NDArray[f32, 2], out: NDArray[f32, 2]):
     """
     if static(inside_kernel()):
         _require_csr(a)
-        _write_csr(a.row_ptr, a.col_idx, a.values, b, out, a.rows, a.columns)
+        _write_csr(a.row_offsets, a.col_idx, a.values, b, out, a.rows, a.columns)
     else:
         return _host_matmul(a, b, out=out)
     return None
